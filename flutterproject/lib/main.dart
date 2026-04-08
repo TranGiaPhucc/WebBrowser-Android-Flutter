@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter/services.dart';
 import 'BookmarkPage.dart';
 import 'HistoryPage.dart';
 import 'HistoryItem.dart';
@@ -62,7 +63,8 @@ class _WebViewExampleState extends State<WebViewExample> {
   double progress = 0;
 
   @override
-  void initState() {
+  //void initState() {
+  Future<void> initState() async {
     super.initState();
 
     _urlFocusNode.unfocus();
@@ -85,6 +87,16 @@ class _WebViewExampleState extends State<WebViewExample> {
     });
 
     _urlController.addListener(_onUrlChanged);
+
+    String lastUrl = "";
+    final lastUrlDB = await DB.instance.getLastUrl();
+
+    if (lastUrlDB == null) {
+    lastUrl = 'https://google.com';
+    }
+    else {
+      lastUrl = lastUrlDB;
+    }
 
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -127,11 +139,19 @@ class _WebViewExampleState extends State<WebViewExample> {
             setState(() {
               progress = p / 100;
             });
+
+            if (progress >= 1.0) {
+              Future.delayed(const Duration(milliseconds: 300), () {
+                setState(() {
+                  progress = 0;
+                });
+              });
+            }
           },
           onPageFinished: (url) async {
-            setState(() {
-              progress = 1.0; // 👈 fill completely
-            });
+            /*setState(() {
+            progress = 1.0; // 👈 fill completely
+          });*/
             Future.delayed(const Duration(milliseconds: 300), () {
               setState(() {
                 progress = 0;
@@ -150,57 +170,57 @@ class _WebViewExampleState extends State<WebViewExample> {
             await _injectJS();
 
             await _webController.runJavaScript('''
-            (function() {
-            
-              function skipAds() {
-                // ▶ Skip button
-                let skipBtn = document.querySelector('.ytp-ad-skip-button');
-                if (skipBtn) skipBtn.click();
-            
-                // ❌ Remove video ads overlay
-                let adOverlay = document.querySelector('.ytp-ad-player-overlay');
-                if (adOverlay) adOverlay.remove();
-            
-                // ❌ Remove ad container
-                let adContainer = document.querySelector('.ad-showing');
-                if (adContainer) {
-                  let video = document.querySelector('video');
-                  if (video) video.currentTime = video.duration; // skip ad
-                }
-            
-                // ❌ Remove banner ads
-                document.querySelectorAll('.ytd-display-ad-renderer, .ytd-promoted-sparkles-web-renderer')
-                  .forEach(el => el.remove());
+          (function() {
+          
+            function skipAds() {
+              // ▶ Skip button
+              let skipBtn = document.querySelector('.ytp-ad-skip-button');
+              if (skipBtn) skipBtn.click();
+          
+              // ❌ Remove video ads overlay
+              let adOverlay = document.querySelector('.ytp-ad-player-overlay');
+              if (adOverlay) adOverlay.remove();
+          
+              // ❌ Remove ad container
+              let adContainer = document.querySelector('.ad-showing');
+              if (adContainer) {
+                let video = document.querySelector('video');
+                if (video) video.currentTime = video.duration; // skip ad
               }
-            
-              // Run immediately
-              skipAds();
-            
-              // Keep watching
-              const observer = new MutationObserver(skipAds);
-              observer.observe(document.body, { childList: true, subtree: true });
-            
-            })();
-            ''');
+          
+              // ❌ Remove banner ads
+              document.querySelectorAll('.ytd-display-ad-renderer, .ytd-promoted-sparkles-web-renderer')
+                .forEach(el => el.remove());
+            }
+          
+            // Run immediately
+            skipAds();
+          
+            // Keep watching
+            const observer = new MutationObserver(skipAds);
+            observer.observe(document.body, { childList: true, subtree: true });
+          
+          })();
+          ''');
             //print("✅ Page finished: $url");
 
             //String title = await
 
             /*if (_lastSavedUrl == url)
-              return;
-            _lastSavedUrl = url;*/
+            return;
+          _lastSavedUrl = url;*/
 
             /*await DB.instance.insertHistory(
-              HistoryItem(
-                title: title,
-                url: url,
-                visitedAt: DateTime.now().toIso8601String(),
-              ),
-            );*/
+            HistoryItem(
+              title: title,
+              url: url,
+              visitedAt: DateTime.now().toIso8601String(),
+            ),
+          );*/
           },
         ),
       )
-      ..loadRequest(Uri.parse('https://google.com'));
+      ..loadRequest(Uri.parse(lastUrl));
   }
 
   String format(int bytes) {
@@ -346,195 +366,223 @@ class _WebViewExampleState extends State<WebViewExample> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      //appBar: AppBar(title: const Text("WebView Browser")),
-      body: Container(
-        color: Colors.grey,
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Column(
-                children: [
-                  /*Container(
-                  height: MediaQuery.of(context).padding.top,
-                  color: Colors.black, // 👈 status bar color
-                ),*/
-                  // 🔹 URL input
-                  Padding(
-                    padding: const EdgeInsets.all(2.0),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.refresh),
-                          onPressed: () {
-                            _webController.reload();
-                          },
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _urlController,
-                            focusNode: _urlFocusNode,
-                            autofocus: false,
-                            decoration: const InputDecoration(
-                              hintText: "www.google.com",
-                              border: OutlineInputBorder(),
-                            ),
-                            onTap: () {
-                              _urlController.selection = TextSelection(
-                                baseOffset: 0,
-                                extentOffset: _urlController.text.length,
-                              );
-                            },
-                            //onSubmitted: (_) => _loadUrl(),
-                            onSubmitted: (_) {
-                              _urlFocusNode.unfocus();
-                              setState(() {
-                                _showSuggestions = false;
-                              });
-                              _loadUrl();
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) async {
+        if (await _webController.canGoBack()) {
+          _webController.goBack();
+        } else {
+          //Navigator.of(context).pop(); // exit app
+          SystemNavigator.pop();
+        }
+      },
+
+        child: Scaffold(
+        //appBar: AppBar(title: const Text("WebView Browser")),
+        body: Container(
+          color: Colors.grey,
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    /*Container(
+                    height: MediaQuery.of(context).padding.top,
+                    color: Colors.black, // 👈 status bar color
+                  ),*/
+                    // 🔹 URL input
+                    Padding(
+                      padding: const EdgeInsets.all(2.0),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.refresh),
+                            onPressed: () {
+                              _webController.reload();
                             },
                           ),
-                        ),
-                        /*const SizedBox(width: 8),
-
-                      ElevatedButton(
-                        onPressed: _loadUrl,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.grey, // button color
-                        ),
-                        child: const Text("Go"),
-                      ),*/
-
-                        IconButton(
-                          icon: Icon(
-                            isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-                            color: isBookmarked ? Colors.blue : null,
+                          Expanded(
+                            child: TextField(
+                              controller: _urlController,
+                              focusNode: _urlFocusNode,
+                              autofocus: false,
+                              decoration: const InputDecoration(
+                                hintText: "www.google.com",
+                                border: OutlineInputBorder(),
+                              ),
+                              onTap: () {
+                                _urlController.selection = TextSelection(
+                                  baseOffset: 0,
+                                  extentOffset: _urlController.text.length,
+                                );
+                              },
+                              //onSubmitted: (_) => _loadUrl(),
+                              onSubmitted: (_) {
+                                _urlFocusNode.unfocus();
+                                setState(() {
+                                  _showSuggestions = false;
+                                });
+                                _loadUrl();
+                              },
+                            ),
                           ),
-                          onPressed: () async {
-                            final title = await _webController.getTitle();
+                          /*const SizedBox(width: 8),
 
-                            if (isBookmarked) {
-                              // ❌ Remove
-                              await DB.deleteByUrl(currentUrl);
+                        ElevatedButton(
+                          onPressed: _loadUrl,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.grey, // button color
+                          ),
+                          child: const Text("Go"),
+                        ),*/
 
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text("Bookmark removed")),
-                              );
-                            } else {
-                              // ➕ Add
-                              await DB.addBookmark(title ?? "No Title", currentUrl);
-
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text("Bookmarked")),
-                              );
-                            }
-
-                            // 🔄 Update state
-                            isBookmarked = !isBookmarked;
-                            setState(() {});
-                          },
-                        ),
-
-                        PopupMenuButton<String>(
-                          onSelected: (value) async {
-                            if (value == 'history') {
-                              final selectedUrl = await Navigator.push<String>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const HistoryPage(),
-                                ),
-                              );
-
-                              if (selectedUrl != null && selectedUrl.isNotEmpty) {
-                                _urlFocusNode.unfocus();
-
-                                setState(() {
-                                  _urlController.text = selectedUrl;
-                                  _showSuggestions = false;
-                                });
-
-                                _webController.loadRequest(Uri.parse(selectedUrl));
-                              }
-                            }
-                            if (value == 'bookmark') {
-                              final selectedUrl = await Navigator.push<String>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const BookmarkPage(),
-                                ),
-                              );
-
-                              if (selectedUrl != null && selectedUrl.isNotEmpty) {
-                                _urlFocusNode.unfocus();
-
-                                setState(() {
-                                  _urlController.text = selectedUrl;
-                                  _showSuggestions = false;
-                                });
-
-                                _webController.loadRequest(Uri.parse(selectedUrl));
-                              }
-                            }
-                          },
-
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(
-                              value: 'history',
-                              child: Text('History'),
+                          IconButton(
+                            icon: Icon(
+                              isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+                              color: isBookmarked ? Colors.blue : null,
                             ),
-                            PopupMenuItem(
-                              value: 'bookmark',
-                              child: Text('Bookmark'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                            onPressed: () async {
+                              final title = await _webController.getTitle();
 
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.arrow_back),
-                          onPressed: () async {
-                            if (await _webController.canGoBack()) {
-                              _webController.goBack();
-                            }
-                          },
-                        ),
+                              if (isBookmarked) {
+                                // ❌ Remove
+                                await DB.deleteByUrl(currentUrl);
 
-                        IconButton(
-                          icon: const Icon(Icons.arrow_forward),
-                          onPressed: () async {
-                            if (await _webController.canGoForward()) {
-                              _webController.goForward();
-                            }
-                          },
-                        ),
-                        const Spacer(),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: Text("↑: $upload   ↓: $download"),
-                        ),
-                      ],
-                    ),
-                  ),
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text("Bookmark removed")),
+                                );
+                              } else {
+                                // ➕ Add
+                                await DB.addBookmark(title ?? "No Title", currentUrl);
 
-                  AnimatedOpacity(
-                    opacity: progress == 0 ? 0 : 1,
-                    duration: const Duration(milliseconds: 200),
-                    child: SizedBox(
-                      height: 3,
-                      child: LinearProgressIndicator(
-                        value: progress,
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text("Bookmarked")),
+                                );
+                              }
+
+                              // 🔄 Update state
+                              isBookmarked = !isBookmarked;
+                              setState(() {});
+                            },
+                          ),
+
+                          PopupMenuButton<String>(
+                            onSelected: (value) async {
+                              if (value == 'history') {
+                                final selectedUrl = await Navigator.push<String>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => const HistoryPage(),
+                                  ),
+                                );
+
+                                if (selectedUrl != null && selectedUrl.isNotEmpty) {
+                                  _urlFocusNode.unfocus();
+
+                                  setState(() {
+                                    _urlController.text = selectedUrl;
+                                    _showSuggestions = false;
+                                  });
+
+                                  _webController.loadRequest(Uri.parse(selectedUrl));
+                                }
+                              }
+                              if (value == 'bookmark') {
+                                final selectedUrl = await Navigator.push<String>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => const BookmarkPage(),
+                                  ),
+                                );
+
+                                if (selectedUrl != null && selectedUrl.isNotEmpty) {
+                                  _urlFocusNode.unfocus();
+
+                                  setState(() {
+                                    _urlController.text = selectedUrl;
+                                    _showSuggestions = false;
+                                  });
+
+                                  _webController.loadRequest(Uri.parse(selectedUrl));
+                                }
+                              }
+                            },
+
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: 'history',
+                                child: Text('History'),
+                              ),
+                              PopupMenuItem(
+                                value: 'bookmark',
+                                child: Text('Bookmark'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ),
 
-                  Expanded(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.arrow_back),
+                            onPressed: () async {
+                              if (await _webController.canGoBack()) {
+                                _webController.goBack();
+                              }
+                            },
+                          ),
+
+                          IconButton(
+                            icon: const Icon(Icons.arrow_forward),
+                            onPressed: () async {
+                              if (await _webController.canGoForward()) {
+                                _webController.goForward();
+                              }
+                            },
+                          ),
+                          const Spacer(),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: Text("↑: $upload   ↓: $download"),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    AnimatedOpacity(
+                      opacity: progress == 0 ? 0 : 1,
+                      duration: const Duration(milliseconds: 200),
+                      child: SizedBox(
+                        height: 3,
+                        child: LinearProgressIndicator(
+                          value: progress,
+                        ),
+                      ),
+                    ),
+
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          _urlFocusNode.unfocus();
+                          //FocusScope.of(context).unfocus();
+                          setState(() {
+                            _showSuggestions = false;
+                          });
+                        },
+                        child: WebViewWidget(controller: _webController),
+                      ),
+                    ),
+                  ],
+                ),
+
+                if (_showSuggestions)
+                  Positioned.fill(
                     child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
                       onTap: () {
                         _urlFocusNode.unfocus();
                         //FocusScope.of(context).unfocus();
@@ -542,78 +590,62 @@ class _WebViewExampleState extends State<WebViewExample> {
                           _showSuggestions = false;
                         });
                       },
-                      child: WebViewWidget(controller: _webController),
+                      child: const SizedBox(),
                     ),
                   ),
-                ],
-              ),
 
-              if (_showSuggestions)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: () {
-                      _urlFocusNode.unfocus();
-                      //FocusScope.of(context).unfocus();
-                      setState(() {
-                        _showSuggestions = false;
-                      });
-                    },
-                    child: const SizedBox(),
-                  ),
-                ),
+                if (_showSuggestions)
+                  Positioned(
+                    top: 58,
+                    left: 50,
+                    right: 60,
+                    child: Material(
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        constraints: const BoxConstraints(maxHeight: 220),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: Colors.grey),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: ListView.builder(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          itemCount: _suggestions.length,
+                          itemBuilder: (context, index) {
+                            final item = _suggestions[index];
 
-              if (_showSuggestions)
-                Positioned(
-                  top: 58,
-                  left: 50,
-                  right: 60,
-                  child: Material(
-                    elevation: 6,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      constraints: const BoxConstraints(maxHeight: 220),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: Colors.grey),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: ListView.builder(
-                        padding: EdgeInsets.zero,
-                        shrinkWrap: true,
-                        itemCount: _suggestions.length,
-                        itemBuilder: (context, index) {
-                          final item = _suggestions[index];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.history),
+                              title: Text(
+                                item.title.isNotEmpty ? item.title : item.url,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                item.url,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () {
+                                _urlFocusNode.unfocus();
 
-                          return ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.history),
-                            title: Text(
-                              item.title.isNotEmpty ? item.title : item.url,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              item.url,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () {
-                              _urlFocusNode.unfocus();
-
-                              setState(() {
-                                _urlController.text = item.url;
-                                _showSuggestions = false;
-                              });
-                              _webController.loadRequest(Uri.parse(item.url));
-                            },
-                          );
-                        },
+                                setState(() {
+                                  _urlController.text = item.url;
+                                  _showSuggestions = false;
+                                });
+                                _webController.loadRequest(Uri.parse(item.url));
+                              },
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

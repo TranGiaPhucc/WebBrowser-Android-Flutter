@@ -63,6 +63,21 @@ class DB {
     return await db.insert('history', item.toMap());
   }
 
+  Future<String?> getLastUrl() async {
+    final db = await instance.database;
+    final result = await db.query(
+      'history',
+      columns: ['url'],
+      orderBy: 'visited_at DESC',
+      limit: 1,
+    );
+
+    if (result.isNotEmpty) {
+      return result.first['url'] as String;
+    }
+    return null;
+  }
+
   Future<List<HistoryItem>> getAllHistory() async {
     final db = await instance.database;
     final result = await db.query(
